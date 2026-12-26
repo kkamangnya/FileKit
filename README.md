@@ -1,20 +1,21 @@
 # FileKit
 
-FileKit은 Windows 데스크톱 환경에서 파일 압축/해제, 이미지 변환, PDF 도구, 파일 정리 자동화, 개발자 유틸리티, 워크플로우 구성을 한 곳에서 다루기 위한 올인원 파일 관리 유틸리티입니다.
+FileKit은 Windows에서 파일을 정리하고 압축하거나 이미지와 문서를 변환하는 데스크톱 앱입니다. Tauri 2와 Rust가 로컬 파일을 처리하고 React와 TypeScript로 만든 화면에서 작업을 관리합니다.
 
-Tauri v2, React, TypeScript, Vite, Rust backend를 기반으로 만들었으며, 무거운 파일 작업은 Rust side에서 처리하고 React frontend는 UI, 작업 큐, 진행률, 로그, 설정 화면을 담당합니다.
+## 파일 정리
 
-## 주요 기능
+1. **파일 정리**에서 파일이나 폴더를 추가합니다. **다운로드**와 **바탕화면** 버튼으로 해당 폴더를 목록에 넣을 수도 있습니다.
+2. 정리 방식과 출력 폴더를 선택합니다. 폴더를 선택했다면 바로 안의 파일만 처리합니다. **하위 폴더 포함**을 켜면 하위 폴더까지 검사합니다. 출력 폴더 자체는 검사에서 제외합니다.
+3. **미리보기**에서 대상 폴더와 파일 수를 확인합니다. 미리보기는 파일을 만들거나 옮기지 않습니다.
+4. **정리**를 누르면 기본적으로 파일을 복사합니다. **파일 복사**를 끄면 확인 후 이동합니다. 같은 이름의 파일이 있으면 기본적으로 번호를 붙입니다.
 
-- 압축/해제: ZIP 압축 및 해제, 7Z/TAR/GZ 확장을 고려한 모듈 구조
-- 이미지 도구: PNG, JPG, WEBP 변환, 리사이즈, 품질 설정, EXIF 제거 옵션
-- PDF 도구: 이미지 to PDF, PDF 병합/분할 구조, 향후 PDF 압축 확장 준비
-- 파일 정리에서 선택한 파일을 확장자별로 복사하거나 이동할 수 있습니다.
-- 중복 파일 찾기는 하위 폴더까지 검사해 같은 내용을 가진 파일의 경로를 그룹별로 보여 줍니다. 결과에서 경로를 복사할 수 있습니다.
-- 개발자 유틸리티: JSON pretty print/minify, YAML to JSON, JSON to YAML, Base64 encode/decode, SHA256/MD5 hash
-- 워크플로우: 여러 작업을 순서대로 조합하는 데이터 모델과 UI
-- 작업 관리: 드래그앤드롭, 다중 파일 처리, 진행률, 성공/실패 로그, 취소 버튼
-- 설정: 한국어/English 언어 선택, light/dark 테마 지원
+| 방식 | 분류 기준 | 폴더 예시 |
+| --- | --- | --- |
+| 확장자별 | 영문 소문자 확장자 | `jpg`, `pdf`, `no-extension` |
+| 날짜별 | PC 현지 시간으로 변환한 최종 수정일 | `2026`, `2026-05`, `2026-05-23` |
+| 크기별 | 직접 설정하는 경계값 3개 | `01_0-1MiB`, `02_1-10MiB`, `03_10-100MiB`, `04_100MiB+` |
+
+크기별 정리의 기본 경계는 1, 10, 100MiB입니다. 경계값과 정확히 같은 크기는 다음 구간에 들어갑니다. 예를 들어 10MiB 파일은 10MiB 이상 100MiB 미만 폴더로 갑니다.
 
 ## 파일 선택과 중복 검사
 
@@ -24,13 +25,14 @@ Tauri v2, React, TypeScript, Vite, Rust backend를 기반으로 만들었으며,
 
 대시보드에서 **중복 파일 찾기**를 열고 파일이나 폴더를 선택한 다음 **중복 파일 찾기**를 누르세요. 출력 폴더는 필요 없습니다. 파일 크기가 같은 후보만 SHA-256으로 비교하며 원본을 수정하거나 삭제하지 않습니다. 같은 경로를 여러 번 선택해도 한 번만 검사합니다. 심볼릭 링크, 읽을 수 없는 항목, 검사 중 변경이 확인된 파일은 건너뛰고 개수를 표시합니다.
 
-## 스크린샷
+## 압축과 변환
 
-현재 저장소에는 스크린샷 파일을 포함하지 않았습니다. 앱 화면 캡처 후 아래 경로에 추가하면 README에서 바로 노출할 수 있습니다.
-
-| Dashboard | Image Tools | Settings |
-| --- | --- | --- |
-| `docs/screenshots/dashboard.png` | `docs/screenshots/image-tools.png` | `docs/screenshots/settings.png` |
+- **압축**에서 ZIP, 7Z, TAR, GZ를 선택할 수 있습니다. GZ는 단일 파일을 `.gz`로, 여러 파일이나 폴더를 `.tar.gz`로 만듭니다. ZIP은 AES-256 암호와 MiB 단위 분할을 지원합니다. 분할 ZIP을 풀 때는 모든 조각을 같은 폴더에 두고 `.zip.001`을 선택하세요. 압축할 때 빈 폴더와 심볼릭 링크는 포함하지 않습니다.
+- **이미지 도구**에서 PNG, JPG, WebP 변환과 크기 조절을 지원합니다. EXIF 제거를 끄면 지원하는 입력 형식의 EXIF를 출력에 복사합니다. WebP 품질을 100으로 설정하거나 EXIF를 보존하면 무손실로 저장합니다.
+- **PDF 도구**에서 여러 PDF와 이미지를 선택 순서대로 합치거나 PDF 하나를 쪽별 또는 범위별로 나눌 수 있습니다. `1-3, 5`는 두 파일을 만듭니다. 용량 줄이기는 이미지 해상도를 유지하며 더 작아졌을 때만 사본을 저장합니다. 암호가 설정된 PDF는 지원하지 않습니다. 병합·분할 후에는 문서 수준의 책갈피, 양식, 전자서명이 유지되지 않습니다.
+- **변환**에서 DOCX, PPTX, XLSX의 본문을 TXT로 추출하거나 CSV·TSV를 JSON으로 변환할 수 있습니다. JSON과 YAML 파일의 상호 변환도 지원합니다. Office 문서를 PDF로 변환하려면 Windows 기본 설치 경로에 LibreOffice가 있어야 합니다.
+- **개발자 도구**는 CSV·TSV 미리보기, JSON 정렬과 압축, YAML 변환, Base64, SHA-256과 MD5 계산을 지원합니다. 미리보기는 UTF-8과 CP949를 지원하며 200행, 64열, 셀당 160자, 최대 4MiB로 제한합니다. CSV를 JSON으로 변환할 때는 전체 행을 읽고 앞자리 0 등을 보존하도록 값을 문자열로 저장합니다.
+- **워크플로우**는 이미지 변환, PDF 생성, ZIP 압축, 파일 정리 단계를 순서대로 실행합니다. 각 단계는 앞 단계가 만든 파일을 사용합니다. 원본과 중간 결과는 보존합니다. 현재 단계 구성 한 개를 이 PC에 저장하고 불러올 수 있습니다. 입력 파일과 출력 폴더 경로는 저장하지 않습니다.
 
 ## 설치 방법
 
@@ -38,8 +40,8 @@ Tauri v2, React, TypeScript, Vite, Rust backend를 기반으로 만들었으며,
 
 GitHub Actions의 Windows Tauri Build 워크플로우가 성공하면 artifact에서 Windows 설치 파일을 받을 수 있습니다.
 
-- NSIS installer: `FileKit_0.1.0_x64-setup.exe`
-- MSI installer: `FileKit_0.1.0_x64_en-US.msi`
+- NSIS installer: `FileKit_0.2.0_x64-setup.exe`
+- MSI installer: `FileKit_0.2.0_x64_en-US.msi`
 - Portable executable: `filekit.exe`
 
 ### 로컬에서 실행
@@ -64,8 +66,8 @@ npm run tauri:build
 - Microsoft Edge WebView2 Runtime
 - Node.js 20 이상 권장
 - npm 10 이상 권장
-- Rust stable, Rust 1.77.2 이상
-- Visual Studio Build Tools 또는 MSVC C++ build tools
+- Rust stable, Rust 1.93 이상
+- Visual Studio C++ 빌드 도구, Windows SDK, CMake
 
 주요 명령어:
 
@@ -100,20 +102,18 @@ src-tauri/
   src/commands/     Tauri command entrypoints
   src/services/     progress, filesystem 등 공통 서비스
   src/file_ops/     파일 정리와 경로 처리
-  src/converters/   이미지/문서 변환 adapter
-  src/compression/  ZIP 압축/해제
-  src/pdf/          PDF 도구 서비스 구조
+  src/converters/   이미지, Office 문서, CSV 처리
+  src/compression/  ZIP, 7Z, TAR, GZ 및 분할 파일 처리
+  src/pdf/          PDF 생성, 분할, 최적화
   src/hash/         SHA256/MD5 hash
-  src/workflows/    workflow model 및 실행 구조
+  src/workflows/    단계 검증과 순차 실행
 ```
 
-## 보안 및 파일 처리 원칙
+## 파일 처리 시 유의 사항
 
-- 원본 파일은 기본적으로 보존합니다.
-- 결과물은 사용자가 선택한 output directory에 저장합니다.
-- 삭제/덮어쓰기 작업은 확인 단계를 거치도록 UI 구조를 분리합니다.
-- 파일 접근은 Tauri capability와 plugin permission을 통해 필요한 범위만 허용합니다.
-- 무거운 파일 처리와 파일 시스템 접근은 Rust side에서 수행합니다.
+- 원본 보존이 기본값입니다. 이동과 덮어쓰기는 확인 후 실행합니다. 다른 드라이브로 이동할 수 없으면 복사를 사용하세요.
+- 작업 취소나 오류가 발생하면 이미 저장되거나 이동된 파일은 그대로 남습니다. 다시 실행하기 전에 결과 폴더와 작업 로그를 확인하세요.
+- ZIP 분할 작업에는 전체 압축 파일과 분할본을 동시에 저장할 수 있는 임시 공간이 필요합니다.
 
 ## GitHub Actions
 
@@ -127,14 +127,9 @@ src-tauri/
 
 ## 로드맵
 
-- 7Z, TAR, GZ 압축/해제 실제 구현
-- 암호 ZIP 및 분할 압축 구현
-- PDF 병합/분할 엔진 고도화 및 PDF 압축 추가
-- DOCX/PPTX/XLSX 변환 adapter와 외부 엔진 연동
-- 날짜별 정리, 크기별 정리, 다운로드 폴더 정리 프리셋
-- CSV viewer 고도화
-- 워크플로우 실행 엔진 확장 및 preset 저장
-- 릴리스 서명, 자동 업데이트, 실제 스크린샷 문서화
+- 릴리스 서명 및 자동 업데이트
+- 여러 워크플로우 구성 저장과 내보내기
+- PDF 책갈피와 양식 보존 개선
 
 ## 라이선스
 

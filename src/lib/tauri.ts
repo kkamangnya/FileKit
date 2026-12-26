@@ -109,12 +109,16 @@ export function mergePdfs(paths: string[], options: PdfMergeOptions, jobId: stri
   return invoke<OperationSummary>("merge_pdfs", { paths, options, jobId });
 }
 
+export function optimizePdfs(paths: string[], outputDir: string | undefined, jobId: string) {
+  return invoke<OperationSummary>("optimize_pdfs", { paths, outputDir, jobId });
+}
+
 export function splitPdf(path: string, options: PdfSplitOptions, jobId: string) {
   return invoke<OperationSummary>("split_pdf", { path, options, jobId });
 }
 
-export function organizeFiles(paths: string[], options: OrganizeOptions, jobId: string) {
-  return invoke<OperationSummary>("organize_files", { paths, options, jobId });
+export function organizeFiles(paths: string[], options: OrganizeOptions, jobId?: string, preview = false) {
+  return invoke<OperationSummary>("organize_files", { paths, options, jobId, preview });
 }
 
 export function inspectPaths(paths: string[]) {
@@ -151,4 +155,25 @@ export function runWorkflow(workflow: WorkflowDefinition, jobId: string) {
 
 export function cancelJob(jobId: string) {
   return invoke<OperationSummary>("cancel_job", { jobId });
+}
+
+export interface TablePreview {
+  headers: string[];
+  rows: string[][];
+  types: string[];
+  truncated: boolean;
+}
+
+export function previewTable(path: string, encoding: string) {
+  return invoke<TablePreview>("preview_table", { path, encoding });
+}
+
+export function officeAvailable() {
+  return isTauriRuntime() ? invoke<boolean>("office_available") : Promise.resolve(false);
+}
+
+export function convertDocuments(
+  paths: string[], mode: string, encoding: string, outputDir: string | undefined, jobId: string,
+) {
+  return invoke<OperationSummary>("convert_documents", { paths, mode, encoding, outputDir, jobId });
 }

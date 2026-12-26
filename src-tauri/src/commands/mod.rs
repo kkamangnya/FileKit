@@ -1,4 +1,5 @@
 pub mod compression;
+pub mod convert;
 pub mod developer;
 pub mod images;
 pub mod organizer;

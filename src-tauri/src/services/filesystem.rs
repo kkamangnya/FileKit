@@ -13,7 +13,9 @@ pub fn ensure_dir(path: &Path) -> Result<(), String> {
 pub fn output_dir_or_current(output_dir: Option<&str>) -> Result<PathBuf, String> {
     match output_dir {
         Some(path) if !path.trim().is_empty() => Ok(PathBuf::from(path)),
-        _ => std::env::current_dir().map_err(|error| format!("Failed to read current dir: {error}")),
+        _ => {
+            std::env::current_dir().map_err(|error| format!("Failed to read current dir: {error}"))
+        }
     }
 }
 
@@ -76,7 +78,7 @@ pub fn unique_existing_path(path: &Path, overwrite: bool) -> PathBuf {
 }
 
 fn sanitize_file_stem(input: &str) -> String {
-    let trimmed = input.trim().trim_end_matches(".zip");
+    let trimmed = input.trim();
     let sanitized: String = trimmed
         .chars()
         .map(|ch| match ch {
@@ -90,4 +92,52 @@ fn sanitize_file_stem(input: &str) -> String {
     } else {
         sanitized
     }
+}
+
+pub fn output_stem<'a>(name: Option<&'a str>, fallback: &'a str, ext: &str) -> &'a str {
+    let Some(stem) = name.map(str::trim).filter(|s| !s.is_empty()) else {
+        return fallback;
+    };
+    let suffix = format!(".{ext}");
+    if stem.to_ascii_lowercase().ends_with(&suffix) {
+        &stem[..stem.len() - suffix.len()]
+    } else {
+        stem
+    }
+}
+
+/// Publish only fully written files. No-clobber also handles concurrent jobs.
+pub fn write_output(
+    path: &Path,
+    overwrite: bool,
+    write: impl FnOnce(&mut fs::File) -> Result<(), String>,
+) -> Result<(), String> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    ensure_dir(parent)?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|e| format!("{}: {e}", parent.display()))?;
+    write(temp.as_file_mut())?;
+    let result = if overwrite {
+        temp.persist(path)
+    } else {
+        temp.persist_noclobber(path)
+    };
+    result
+        .map(|_| ())
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+pub fn protect_inputs(target: &Path, inputs: &[PathBuf]) -> Result<(), String> {
+    if let Ok(existing) = target.canonicalize() {
+        if inputs
+            .iter()
+            .any(|input| input.canonicalize().is_ok_and(|p| p == existing))
+        {
+            return Err(format!(
+                "Refusing to overwrite an input: {}",
+                target.display()
+            ));
+        }
+    }
+    Ok(())
 }

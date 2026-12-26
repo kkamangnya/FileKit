@@ -1,37 +1,30 @@
-use tauri::{AppHandle, State};
-
-use crate::compression::zip;
-use crate::state::AppState;
+use crate::compression;
+use crate::services::job;
 use crate::types::{CommandResult, CompressionOptions, ExtractOptions, OperationSummary};
+use tauri::AppHandle;
 
-#[tauri::command(async)]
-pub fn compress_files(
+#[tauri::command]
+pub async fn compress_files(
     paths: Vec<String>,
     options: CompressionOptions,
     job_id: Option<String>,
     app: AppHandle,
-    state: State<'_, AppState>,
 ) -> CommandResult<OperationSummary> {
-    let job_key = job_id.clone();
-    let result = zip::compress_to_zip(paths, options, job_id, &app, state.inner());
-    if let Some(job_id) = job_key {
-        let _ = state.clear(&job_id);
-    }
-    result
+    job::run(app, job_id, move |job| {
+        compression::compress(paths, options, job)
+    })
+    .await
 }
 
-#[tauri::command(async)]
-pub fn extract_archive(
+#[tauri::command]
+pub async fn extract_archive(
     archive_path: String,
     options: ExtractOptions,
     job_id: Option<String>,
     app: AppHandle,
-    state: State<'_, AppState>,
 ) -> CommandResult<OperationSummary> {
-    let job_key = job_id.clone();
-    let result = zip::extract_zip(archive_path, options, job_id, &app, state.inner());
-    if let Some(job_id) = job_key {
-        let _ = state.clear(&job_id);
-    }
-    result
+    job::run(app, job_id, move |job| {
+        compression::extract(archive_path, options, job)
+    })
+    .await
 }

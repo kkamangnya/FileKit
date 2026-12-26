@@ -43,7 +43,7 @@ export function CompressPage() {
   };
 
   const runExtract = async () => {
-    if (disabled) {
+    if (selectedFiles.length !== 1) {
       addLog("warning", t("compress.selectBeforeExtract"));
       return;
     }

@@ -8,26 +8,24 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input, Label, Select } from "@/components/ui/Form";
 import { OutputDirectoryField } from "@/features/files/OutputDirectoryField";
 import { useI18n } from "@/lib/i18n";
-import { mergePdfs, splitPdf } from "@/lib/tauri";
-import { toErrorMessage } from "@/lib/utils";
+import { mergePdfs, optimizePdfs, splitPdf } from "@/lib/tauri";
 import { useFileKit } from "@/stores/fileKitStore";
 import type { PdfMergeOptions, PdfSplitOptions } from "@/types";
 
 export function PdfToolsPage() {
-  const { selectedFiles, outputDirectory, createJob, updateJob, addLog } = useFileKit();
+  const { selectedFiles, outputDirectory, createJob, completeJob, failJob, addLog } = useFileKit();
   const { t } = useI18n();
   const [outputName, setOutputName] = useState("merged.pdf");
   const [splitMode, setSplitMode] = useState<PdfSplitOptions["splitMode"]>("pages");
   const [pageRanges, setPageRanges] = useState("1-3");
   const [overwrite, setOverwrite] = useState(false);
 
-  const applyPending = (jobId: string, message: string, logs: string[]) => {
-    updateJob(jobId, { status: "pending", progress: 100, message });
-    addLog("warning", message);
-    logs.forEach((log) => addLog("warning", log));
-  };
+  const canSplit = selectedFiles.length === 1 && selectedFiles[0].extension === "pdf";
+  const canMerge = selectedFiles.length > 0 && selectedFiles.every((file) =>
+    !file.isDirectory && ["pdf", "png", "jpg", "jpeg", "webp", "bmp", "tiff", "tif"].includes(file.extension));
 
   const runMerge = async () => {
+    if (overwrite && !window.confirm(t("compress.confirmOverwriteOutput"))) return;
     const jobId = createJob(t("pdf.jobMerge"));
     const options: PdfMergeOptions = { outputDir: outputDirectory, outputName, overwrite };
     try {
@@ -36,19 +34,28 @@ export function PdfToolsPage() {
         options,
         jobId,
       );
-      applyPending(jobId, result.message, result.logs);
+      completeJob(jobId, result);
     } catch (error) {
-      updateJob(jobId, { status: "failed", message: toErrorMessage(error) });
-      addLog("error", toErrorMessage(error));
+      failJob(jobId, error);
+    }
+  };
+
+  const optimize = async () => {
+    const jobId = createJob(t("pdf.optimize"));
+    try {
+      completeJob(jobId, await optimizePdfs(selectedFiles.map((file) => file.path), outputDirectory, jobId));
+    } catch (error) {
+      failJob(jobId, error);
     }
   };
 
   const runSplit = async () => {
-    if (selectedFiles.length === 0) {
+    if (!canSplit) {
       addLog("warning", t("pdf.selectBeforeSplit"));
       return;
     }
 
+    if (overwrite && !window.confirm(t("compress.confirmOverwriteOutput"))) return;
     const jobId = createJob(t("pdf.jobSplit"));
     const options: PdfSplitOptions = {
       outputDir: outputDirectory,
@@ -61,10 +68,9 @@ export function PdfToolsPage() {
     };
     try {
       const result = await splitPdf(selectedFiles[0].path, options, jobId);
-      applyPending(jobId, result.message, result.logs);
+      completeJob(jobId, result);
     } catch (error) {
-      updateJob(jobId, { status: "failed", message: toErrorMessage(error) });
-      addLog("error", toErrorMessage(error));
+      failJob(jobId, error);
     }
   };
 
@@ -74,19 +80,20 @@ export function PdfToolsPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-3">
             <CardTitle>{t("pdf.tools")}</CardTitle>
-            <Badge tone="amber">{t("common.adapterReady")}</Badge>
+            <Badge tone="green">{t("common.mvpReady")}</Badge>
           </CardHeader>
           <CardContent className="space-y-4">
+            <p className="text-sm leading-relaxed text-muted-foreground">{t("pdf.hint")}</p>
             <OutputDirectoryField />
             <div className="space-y-2">
-              <Label>{t("pdf.mergeName")}</Label>
-              <Input value={outputName} onChange={(event) => setOutputName(event.target.value)} />
+              <Label htmlFor="pdf-name">{t("pdf.mergeName")}</Label>
+              <Input id="pdf-name" value={outputName} onChange={(event) => setOutputName(event.target.value)} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label>{t("pdf.splitMode")}</Label>
+                <Label htmlFor="split-mode">{t("pdf.splitMode")}</Label>
                 <Select
-                  value={splitMode}
+                  id="split-mode" value={splitMode}
                   onChange={(event) => setSplitMode(event.target.value as PdfSplitOptions["splitMode"])}
                 >
                   <option value="pages">{t("pdf.everyPage")}</option>
@@ -94,10 +101,11 @@ export function PdfToolsPage() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>{t("pdf.pageRanges")}</Label>
-                <Input value={pageRanges} onChange={(event) => setPageRanges(event.target.value)} />
+                <Label htmlFor="pdf-ranges">{t("pdf.pageRanges")}</Label>
+                <Input id="pdf-ranges" disabled={splitMode !== "ranges"} value={pageRanges} onChange={(event) => setPageRanges(event.target.value)} />
               </div>
             </div>
+            <p className="text-xs text-muted-foreground">{t("pdf.splitHint")}</p>
             <label className="flex items-center gap-2 rounded-md border border-border bg-secondary px-3 py-2 text-sm">
               <input
                 type="checkbox"
@@ -107,14 +115,21 @@ export function PdfToolsPage() {
               {t("pdf.allowOverwrite")}
             </label>
             <div className="grid grid-cols-2 gap-3">
-              <Button variant="primary" onClick={runMerge}>
+              <Button variant="primary" onClick={runMerge} disabled={!canMerge}>
                 <Combine className="h-4 w-4" aria-hidden />
                 {t("pdf.merge")}
               </Button>
-              <Button variant="secondary" onClick={runSplit}>
+              <Button variant="secondary" onClick={runSplit} disabled={!canSplit}>
                 <Scissors className="h-4 w-4" aria-hidden />
                 {t("pdf.split")}
               </Button>
+            </div>
+            <div className="space-y-2 border-t border-border pt-3">
+              <Button className="w-full" onClick={optimize}
+                disabled={!selectedFiles.length || !selectedFiles.every((file) => file.extension === "pdf" && !file.isDirectory)}>
+                {t("pdf.optimize")}
+              </Button>
+              <p className="text-xs text-muted-foreground">{t("pdf.optimizeHint")}</p>
             </div>
           </CardContent>
         </Card>

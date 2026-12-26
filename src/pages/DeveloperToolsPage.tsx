@@ -1,30 +1,22 @@
 import { WorkspaceGrid } from "@/components/layout/WorkspaceGrid";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { CsvViewer } from "@/features/developer/CsvViewer";
 import { HashTool } from "@/features/developer/HashTool";
 import { JsonTool } from "@/features/developer/JsonTool";
 import { TextUtilityTool } from "@/features/developer/TextUtilityTool";
-import { useI18n } from "@/lib/i18n";
+import { useFileKit } from "@/stores/fileKitStore";
 
 export function DeveloperToolsPage() {
-  const { t } = useI18n();
-
+  const { selectedFiles } = useFileKit();
+  const file = selectedFiles.find((item) => ["csv", "tsv"].includes(item.extension));
   return (
     <WorkspaceGrid
       options={<HashTool />}
+      beforeFiles={file && <CsvViewer key={file.id} path={file.path} />}
       extra={
-        <div className="grid gap-5 2xl:grid-cols-2">
+        <div className="grid min-w-0 gap-5 2xl:grid-cols-2">
           <JsonTool />
           <TextUtilityTool />
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("developer.csv")}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="rounded-md border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-                {t("developer.csvTodo")}
-              </div>
-            </CardContent>
-          </Card>
+          {!file && <CsvViewer />}
         </div>
       }
     />

@@ -23,6 +23,7 @@ export function ImageOptionsPanel({
 }: ImageOptionsPanelProps) {
   const resize = options.resize;
   const { t } = useI18n();
+  const lossless = options.targetFormat === "png" || (options.targetFormat === "webp" && !options.stripExif);
 
   return (
     <Card>
@@ -56,7 +57,8 @@ export function ImageOptionsPanel({
               type="number"
               min={1}
               max={100}
-              value={options.quality || 85}
+              disabled={lossless}
+              value={lossless ? 100 : options.quality ?? 85}
               onChange={(event) => onChange({ ...options, quality: Number(event.target.value) })}
             />
           </div>
@@ -139,6 +141,9 @@ export function ImageOptionsPanel({
           </label>
         </div>
 
+        {options.targetFormat === "webp" && (
+          <p className="text-xs text-muted-foreground">{t("image.webpHint")}</p>
+        )}
         <Button className="w-full" variant="primary" onClick={onConvert} disabled={disabled}>
           <ImageDown className="h-4 w-4" aria-hidden />
           {t("image.convert")}

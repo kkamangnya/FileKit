@@ -25,13 +25,12 @@ export function CompressionOptionsPanel({
 }: CompressionOptionsPanelProps) {
   const { t } = useI18n();
 
+  const zip = options.format === "zip";
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
         <CardTitle>{t("compress.options")}</CardTitle>
-        <Badge tone={options.format === "zip" ? "green" : "amber"}>
-          {options.format === "zip" ? t("common.mvpReady") : t("common.scaffold")}
-        </Badge>
+        <Badge tone="green">{t("common.mvpReady")}</Badge>
       </CardHeader>
       <CardContent className="space-y-4">
         <OutputDirectoryField />
@@ -42,7 +41,7 @@ export function CompressionOptionsPanel({
             <Select
               value={options.format}
               onChange={(event) =>
-                onChange({ ...options, format: event.target.value as CompressionOptions["format"] })
+                onChange({ ...options, format: event.target.value as CompressionOptions["format"], password: undefined, splitSizeMb: undefined })
               }
             >
               <option value="zip">ZIP</option>
@@ -80,13 +79,15 @@ export function CompressionOptionsPanel({
           </label>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        {zip && <div className="grid grid-cols-2 gap-3">
           <div className="space-y-2">
-            <Label>{t("compress.password")}</Label>
+            <Label htmlFor="archive-password">{t("compress.password")}</Label>
             <div className="relative">
               <LockKeyhole className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
               <Input
                 className="pl-9"
+                id="archive-password"
+                autoComplete="off"
                 type="password"
                 value={options.password || ""}
                 placeholder={t("compress.passwordPlaceholder")}
@@ -95,12 +96,13 @@ export function CompressionOptionsPanel({
             </div>
           </div>
           <div className="space-y-2">
-            <Label>{t("compress.splitSize")}</Label>
+            <Label htmlFor="split-size">{t("compress.splitSize")}</Label>
             <Input
+              id="split-size"
               type="number"
               min={1}
               value={options.splitSizeMb || ""}
-              placeholder={t("compress.future")}
+              placeholder={t("compress.optional")}
               onChange={(event) =>
                 onChange({
                   ...options,
@@ -109,8 +111,10 @@ export function CompressionOptionsPanel({
               }
             />
           </div>
-        </div>
-
+        </div>}
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {t(zip ? "compress.volumes" : options.format === "gz" ? "compress.gzip" : "compress.extractTip")}
+        </p>
         <div className="grid grid-cols-2 gap-3 pt-2">
           <Button variant="primary" onClick={onCompress} disabled={disabled}>
             <Archive className="h-4 w-4" aria-hidden />

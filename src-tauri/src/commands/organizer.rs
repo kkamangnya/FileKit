@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager};
 
 use crate::file_ops::{duplicates, organizer};
 use crate::services::progress::{check_cancelled, emit_progress};
@@ -43,18 +43,16 @@ pub async fn scan_duplicates(
     .map_err(|error| error.to_string())?
 }
 
-#[tauri::command(async)]
-pub fn organize_files(
+#[tauri::command]
+pub async fn organize_files(
     paths: Vec<String>,
     options: OrganizeOptions,
     job_id: Option<String>,
+    preview: Option<bool>,
     app: AppHandle,
-    state: State<'_, AppState>,
 ) -> CommandResult<OperationSummary> {
-    let job_key = job_id.clone();
-    let result = organizer::organize_files(paths, options, job_id, &app, state.inner());
-    if let Some(job_id) = job_key {
-        let _ = state.clear(&job_id);
-    }
-    result
+    crate::services::job::run(app, job_id, move |job| {
+        organizer::organize_files(paths, options, preview.unwrap_or(false), job)
+    })
+    .await
 }

@@ -141,7 +141,10 @@ pub struct OrganizeOptions {
     pub output_dir: String,
     pub preserve_original: bool,
     pub overwrite: bool,
-    pub preset: Option<String>,
+    pub date_unit: Option<String>,
+    pub size_limits_mib: Option<Vec<u64>>,
+    #[serde(default)]
+    pub recursive: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

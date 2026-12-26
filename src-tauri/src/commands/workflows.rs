@@ -4,13 +4,13 @@ use crate::state::AppState;
 use crate::types::{CommandResult, OperationSummary, WorkflowDefinition};
 use crate::workflows::model;
 
-#[tauri::command(async)]
-pub fn run_workflow(
+#[tauri::command]
+pub async fn run_workflow(
     workflow: WorkflowDefinition,
     job_id: Option<String>,
     app: AppHandle,
 ) -> CommandResult<OperationSummary> {
-    model::run_workflow(workflow, job_id, &app)
+    crate::services::job::run(app, job_id, move |job| model::run_workflow(workflow, job)).await
 }
 
 #[tauri::command]

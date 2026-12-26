@@ -122,7 +122,9 @@ export interface OrganizeOptions {
   outputDir: string;
   preserveOriginal: boolean;
   overwrite: boolean;
-  preset?: string;
+  dateUnit?: "year" | "month" | "day";
+  sizeLimitsMib?: number[];
+  recursive?: boolean;
 }
 
 export interface HashResult {

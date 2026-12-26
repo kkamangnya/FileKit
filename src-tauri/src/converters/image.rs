@@ -1,36 +1,31 @@
-use std::fs::File;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::Path;
 
 use image::codecs::jpeg::JpegEncoder;
+use image::codecs::{png::PngEncoder, webp::WebPEncoder};
 use image::imageops::FilterType;
-use image::{DynamicImage, GenericImageView, ImageFormat};
-use tauri::AppHandle;
+use image::{DynamicImage, GenericImageView, ImageDecoder, ImageEncoder, ImageReader};
 
 use crate::file_ops::paths::validate_input_paths;
 use crate::services::filesystem::{
-    ensure_dir, file_stem, output_dir_or_current, path_to_string, unique_child_path,
+    ensure_dir, file_stem, output_dir_or_current, path_to_string, protect_inputs,
+    unique_child_path, write_output,
 };
-use crate::services::progress::{batch_progress, check_cancelled, emit_progress};
-use crate::state::AppState;
+use crate::services::job::Job;
+use crate::services::progress::batch_progress;
 use crate::types::{CommandResult, ImageConvertOptions, OperationSummary, ResizeOptions};
 
 pub fn convert_images(
     paths: Vec<String>,
     options: ImageConvertOptions,
-    job_id: Option<String>,
-    app: &AppHandle,
-    state: &AppState,
+    job: Job<'_>,
 ) -> CommandResult<OperationSummary> {
-    let cancel_job_id = job_id.clone();
-    let progress_job_id = job_id.clone();
     convert_images_batch(
         paths,
         options,
-        job_id,
-        || check_cancelled(state, cancel_job_id.as_deref()),
-        |progress, status, message| {
-            emit_progress(app, progress_job_id.as_deref(), progress, status, message)
-        },
+        job.id(),
+        || job.check(),
+        |p, _, message| job.progress(p, message),
     )
 }
 
@@ -51,6 +46,7 @@ where
 
     let target_extension = normalize_target_format(&options.target_format)?;
     let mut outputs = Vec::new();
+    let mut written = std::collections::HashSet::new();
     let mut logs = Vec::new();
     let total = input_paths.len().max(1);
 
@@ -63,23 +59,47 @@ where
             continue;
         }
 
-        let image = image::open(input_path)
-            .map_err(|error| format!("Failed to open image '{}': {error}", input_path.display()))?;
+        let mut decoder = ImageReader::open(input_path)
+            .map_err(|e| format!("{}: {e}", input_path.display()))?
+            .into_decoder()
+            .map_err(|e| format!("{}: {e}", input_path.display()))?;
+        let orientation = if options.strip_exif {
+            decoder.orientation().ok()
+        } else {
+            None
+        };
+        let exif = if options.strip_exif {
+            None
+        } else {
+            decoder.exif_metadata().map_err(|e| e.to_string())?
+        };
+        let mut image = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
+        if let Some(orientation) = orientation {
+            image.apply_orientation(orientation);
+        }
         let image = match &options.resize {
             Some(resize) => resize_image(image, resize),
             None => image,
         };
 
         let stem = file_stem(input_path, "image");
-        let output_path = unique_child_path(&output_dir, &stem, target_extension, options.overwrite);
-        save_image(&image, &output_path, target_extension, options.quality)?;
-
-        if options.strip_exif {
-            logs.push("EXIF stripped by re-encoding the image".to_string());
+        let allow_replace = options.overwrite && written.insert(stem.to_lowercase());
+        let output_path = unique_child_path(&output_dir, &stem, target_extension, allow_replace);
+        protect_inputs(&output_path, &input_paths)?;
+        check_cancelled_fn()?;
+        let quality = if !options.strip_exif && target_extension == "webp" {
+            None
         } else {
-            logs.push("TODO: metadata preservation adapter is not implemented".to_string());
-        }
-
+            options.quality
+        };
+        save_image(
+            &image,
+            &output_path,
+            target_extension,
+            quality,
+            exif,
+            allow_replace,
+        )?;
         logs.push(format!(
             "Converted {} -> {}",
             input_path.display(),
@@ -95,6 +115,9 @@ where
         }
     }
 
+    if outputs.is_empty() {
+        return Err("No images selected".into());
+    }
     emit_progress_fn(100, "success", "Image conversion complete".to_string());
 
     Ok(OperationSummary::success(
@@ -145,39 +168,69 @@ fn resize_image(image: DynamicImage, resize: &ResizeOptions) -> DynamicImage {
 
 fn save_image(
     image: &DynamicImage,
-    output_path: &PathBuf,
+    output_path: &Path,
     extension: &str,
     quality: Option<u8>,
+    exif: Option<Vec<u8>>,
+    overwrite: bool,
 ) -> CommandResult<()> {
-    match extension {
-        "jpg" => {
-            let mut file = File::create(output_path).map_err(|error| {
-                format!("Failed to create '{}': {error}", output_path.display())
-            })?;
-            let quality = quality.unwrap_or(85).clamp(1, 100);
-            let mut encoder = JpegEncoder::new_with_quality(&mut file, quality);
-            encoder
-                .encode_image(image)
-                .map_err(|error| format!("Failed to encode JPEG '{}': {error}", output_path.display()))
+    write_output(output_path, overwrite, |file| {
+        match extension {
+            "jpg" => {
+                let mut encoder =
+                    JpegEncoder::new_with_quality(file, quality.unwrap_or(85).clamp(1, 100));
+                if let Some(data) = exif {
+                    encoder.set_exif_metadata(data).map_err(|e| e.to_string())?;
+                }
+                encoder.encode_image(image)
+            }
+            "png" => {
+                let mut encoder = PngEncoder::new(file);
+                if let Some(data) = exif {
+                    encoder.set_exif_metadata(data).map_err(|e| e.to_string())?;
+                }
+                image.write_with_encoder(encoder)
+            }
+            "webp" if quality.is_some_and(|q| q < 100) && exif.is_none() => {
+                let pixels = image.to_rgba8();
+                let encoder = webp::Encoder::from_rgba(&pixels, image.width(), image.height());
+                let bytes = encoder
+                    .encode_simple(false, quality.unwrap_or(85).max(1) as f32)
+                    .map_err(|e| format!("WebP: {e:?}"))?;
+                return file.write_all(&bytes).map_err(|e| e.to_string());
+            }
+            "webp" => {
+                let mut encoder = WebPEncoder::new_lossless(file);
+                if let Some(data) = exif {
+                    encoder.set_exif_metadata(data).map_err(|e| e.to_string())?;
+                }
+                image.write_with_encoder(encoder)
+            }
+            _ => return Err(format!("Unsupported image extension: {extension}")),
         }
-        "png" => image
-            .save_with_format(output_path, ImageFormat::Png)
-            .map_err(|error| format!("Failed to encode PNG '{}': {error}", output_path.display())),
-        "webp" => {
-            // TODO: add a lossy WebP encoder adapter so the quality option applies to WebP.
-            image
-                .save_with_format(output_path, ImageFormat::WebP)
-                .map_err(|error| format!("Failed to encode WebP '{}': {error}", output_path.display()))
-        }
-        _ => Err(format!("Unsupported image extension: {extension}")),
-    }
+        .map_err(|e| format!("{}: {e}", output_path.display()))
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::ImageFormat;
     use image::{DynamicImage, Rgba, RgbaImage};
     use std::fs;
+    use std::path::PathBuf;
+
+    #[test]
+    fn retains_exif_in_supported_outputs() {
+        let dir = tempfile::tempdir().unwrap();
+        let raw = b"II*\0\x08\0\0\0\0\0\0\0\0\0";
+        for ext in ["jpg", "png", "webp"] {
+            let path = dir.path().join(format!("photo.{ext}"));
+            save_image(&sample_image(), &path, ext, None, Some(raw.to_vec()), false).unwrap();
+            let mut decoder = ImageReader::open(path).unwrap().into_decoder().unwrap();
+            assert_eq!(decoder.exif_metadata().unwrap().unwrap(), raw);
+        }
+    }
 
     #[test]
     fn unchanged_dimensions_reuse_the_pixel_buffer() {
@@ -211,8 +264,12 @@ mod tests {
 
         for extension in ["png", "jpg", "webp"] {
             let output_path = test_dir.join(format!("sample.{extension}"));
-            save_image(&image, &output_path, extension, Some(80)).expect("save image");
-            assert!(output_path.exists(), "expected {} to exist", output_path.display());
+            save_image(&image, &output_path, extension, Some(80), None, false).expect("save image");
+            assert!(
+                output_path.exists(),
+                "expected {} to exist",
+                output_path.display()
+            );
             image::open(&output_path).expect("saved image should be readable");
         }
 
