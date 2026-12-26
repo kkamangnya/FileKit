@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { WorkspaceGrid } from "@/components/layout/WorkspaceGrid";
+import { useFileConfirmation } from "@/components/ui/FileConfirmation";
 import { ImageOptionsPanel } from "@/features/images/ImageOptionsPanel";
 import { useI18n } from "@/lib/i18n";
 import { convertImages, isTauriRuntime } from "@/lib/tauri";
@@ -20,6 +21,7 @@ const defaultOptions: ImageConvertOptions = {
 export function ImageToolsPage() {
   const { selectedFiles, outputDirectory, createJob, completeJob, failJob, addLog } = useFileKit();
   const { t } = useI18n();
+  const confirmAction = useFileConfirmation();
   const [options, setOptions] = useState<ImageConvertOptions>(defaultOptions);
 
   const runConvert = async () => {
@@ -33,7 +35,7 @@ export function ImageToolsPage() {
       return;
     }
 
-    if (options.overwrite && !window.confirm(t("image.confirmOverwrite"))) {
+    if (options.overwrite && !(await confirmAction("image.confirmOverwrite"))) {
       return;
     }
 

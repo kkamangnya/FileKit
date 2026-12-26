@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { desktopDir, downloadDir } from "@tauri-apps/api/path";
 
 import { WorkspaceGrid } from "@/components/layout/WorkspaceGrid";
+import { useFileConfirmation } from "@/components/ui/FileConfirmation";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -21,6 +22,7 @@ export function OrganizerPage() {
     organizerMode: mode, setOrganizerMode, duplicateScan, setDuplicateScan,
   } = useFileKit();
   const { t } = useI18n();
+  const confirmAction = useFileConfirmation();
   const [preserveOriginal, setPreserveOriginal] = useState(true);
   const [overwrite, setOverwrite] = useState(false);
   const [recursive, setRecursive] = useState(false);
@@ -75,8 +77,8 @@ export function OrganizerPage() {
       return;
     }
     if (!valid || busy) return;
-    if (!dryRun && !preserveOriginal && !window.confirm(t("organizer.confirmMove"))) return;
-    if (!dryRun && overwrite && !window.confirm(t("organizer.confirmOverwrite"))) return;
+    if (!dryRun && !preserveOriginal && !(await confirmAction("organizer.confirmMove", "organizer.move"))) return;
+    if (!dryRun && overwrite && !(await confirmAction("organizer.confirmOverwrite"))) return;
     const jobId = dryRun ? undefined : createJob(t("organizer.job"));
     setBusy(true);
     setPreview(undefined);

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Combine, Scissors } from "lucide-react";
 
 import { WorkspaceGrid } from "@/components/layout/WorkspaceGrid";
+import { useFileConfirmation } from "@/components/ui/FileConfirmation";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -15,6 +16,7 @@ import type { PdfMergeOptions, PdfSplitOptions } from "@/types";
 export function PdfToolsPage() {
   const { selectedFiles, outputDirectory, createJob, completeJob, failJob, addLog } = useFileKit();
   const { t } = useI18n();
+  const confirmAction = useFileConfirmation();
   const [outputName, setOutputName] = useState("merged.pdf");
   const [splitMode, setSplitMode] = useState<PdfSplitOptions["splitMode"]>("pages");
   const [pageRanges, setPageRanges] = useState("1-3");
@@ -25,7 +27,7 @@ export function PdfToolsPage() {
     !file.isDirectory && ["pdf", "png", "jpg", "jpeg", "webp", "bmp", "tiff", "tif"].includes(file.extension));
 
   const runMerge = async () => {
-    if (overwrite && !window.confirm(t("compress.confirmOverwriteOutput"))) return;
+    if (overwrite && !(await confirmAction("compress.confirmOverwriteOutput"))) return;
     const jobId = createJob(t("pdf.jobMerge"));
     const options: PdfMergeOptions = { outputDir: outputDirectory, outputName, overwrite };
     try {
@@ -55,7 +57,7 @@ export function PdfToolsPage() {
       return;
     }
 
-    if (overwrite && !window.confirm(t("compress.confirmOverwriteOutput"))) return;
+    if (overwrite && !(await confirmAction("compress.confirmOverwriteOutput"))) return;
     const jobId = createJob(t("pdf.jobSplit"));
     const options: PdfSplitOptions = {
       outputDir: outputDirectory,

@@ -6,6 +6,7 @@ export const LanguageContext = createContext<LanguageMode>("en");
 
 export const messages = {
   en: {
+    "common.cancel": "Cancel",
     "pdf.optimize": "Optimize PDFs",
     "pdf.optimizeHint": "Saves a new copy only if smaller. Images are not downsampled.",
     "convert.encoding": "Input encoding",
@@ -238,6 +239,7 @@ export const messages = {
     "log.outputDirectorySet": "Output directory set to {directory}",
   },
   ko: {
+    "common.cancel": "취소",
     "pdf.optimize": "PDF 용량 줄이기",
     "pdf.optimizeHint": "이미지 해상도를 유지하고 용량이 줄어든 경우에만 새 사본을 저장합니다.",
     "convert.encoding": "원본 인코딩",

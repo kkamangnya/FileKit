@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { WorkspaceGrid } from "@/components/layout/WorkspaceGrid";
+import { useFileConfirmation } from "@/components/ui/FileConfirmation";
 import { CompressionOptionsPanel } from "@/features/compression/CompressionOptionsPanel";
 import { useI18n } from "@/lib/i18n";
 import { compressFiles, extractArchive } from "@/lib/tauri";
@@ -16,6 +17,7 @@ const defaultOptions: CompressionOptions = {
 export function CompressPage() {
   const { selectedFiles, outputDirectory, createJob, completeJob, failJob, addLog } = useFileKit();
   const { t } = useI18n();
+  const confirmAction = useFileConfirmation();
   const [options, setOptions] = useState<CompressionOptions>(defaultOptions);
   const disabled = selectedFiles.length === 0;
 
@@ -25,7 +27,7 @@ export function CompressPage() {
       return;
     }
 
-    if (options.overwrite && !window.confirm(t("compress.confirmOverwriteOutput"))) {
+    if (options.overwrite && !(await confirmAction("compress.confirmOverwriteOutput"))) {
       return;
     }
 
@@ -48,7 +50,7 @@ export function CompressPage() {
       return;
     }
 
-    if (options.overwrite && !window.confirm(t("compress.confirmOverwriteExtract"))) {
+    if (options.overwrite && !(await confirmAction("compress.confirmOverwriteExtract"))) {
       return;
     }
 

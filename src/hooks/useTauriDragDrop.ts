@@ -13,7 +13,7 @@ export function useTauriDragDrop(onPaths: (paths: string[]) => void) {
       .then(({ getCurrentWebview }) =>
         getCurrentWebview().onDragDropEvent((event) => {
           const payload = event.payload as { type: string; paths?: string[] };
-          if (payload.type === "drop" && payload.paths?.length) {
+          if (payload.type === "drop" && payload.paths?.length && !document.querySelector("dialog[open]")) {
             onPaths(payload.paths);
           }
         }),

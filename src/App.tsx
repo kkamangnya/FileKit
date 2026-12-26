@@ -1,5 +1,10 @@
 import { AppShell } from "@/components/layout/AppShell";
+import { FileConfirmationProvider } from "@/components/ui/FileConfirmation";
 
 export default function App() {
-  return <AppShell />;
+  return (
+    <FileConfirmationProvider>
+      <AppShell />
+    </FileConfirmationProvider>
+  );
 }
