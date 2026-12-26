@@ -9,22 +9,40 @@ import {
 } from "react";
 
 import type {
+  DuplicateReport,
   FileEntry,
+  FileInput,
   JobEntry,
   JobStatus,
   LogEntry,
   LogLevel,
+  OperationSummary,
+  OrganizeOptions,
   PageId,
+  PathInfo,
   ProgressPayload,
   ThemeMode,
   LanguageMode,
   WorkflowStep,
 } from "@/types";
-import { createFileEntry, createId } from "@/lib/utils";
+import { LanguageContext, translate } from "@/lib/i18n";
+import { inspectPaths, isTauriRuntime } from "@/lib/tauri";
+import { createFileEntry, createId, selectionKey, toErrorMessage } from "@/lib/utils";
+
+type OrganizerMode = OrganizeOptions["mode"];
+interface DuplicateScan {
+  jobId: string;
+  report?: DuplicateReport;
+  stale?: boolean;
+}
+
+const LOG_LIMIT = 160;
 
 interface FileKitState {
   activePage: PageId;
   selectedFiles: FileEntry[];
+  organizerMode: OrganizerMode;
+  duplicateScan?: DuplicateScan;
   outputDirectory?: string;
   jobs: JobEntry[];
   logs: LogEntry[];
@@ -35,11 +53,14 @@ interface FileKitState {
 
 type Action =
   | { type: "set-page"; page: PageId }
-  | { type: "add-files"; paths: string[] }
+  | { type: "add-files"; files: FileEntry[] }
+  | { type: "file-info"; info: Map<string, PathInfo> }
+  | { type: "organizer-mode"; mode: OrganizerMode }
+  | { type: "duplicate-scan"; jobId: string; report?: DuplicateReport }
   | { type: "remove-file"; id: string }
   | { type: "clear-files" }
   | { type: "set-output-directory"; path?: string }
-  | { type: "add-log"; level: LogLevel; message: string }
+  | { type: "add-log"; level: LogLevel; message: string | string[] }
   | { type: "clear-logs" }
   | { type: "create-job"; job: JobEntry }
   | { type: "update-job"; id: string; patch: Partial<JobEntry> }
@@ -50,11 +71,15 @@ type Action =
 
 interface FileKitStore extends FileKitState {
   setActivePage: (page: PageId) => void;
-  addFiles: (paths: string[]) => void;
+  addFiles: (inputs: FileInput[]) => void;
+  setOrganizerMode: (mode: OrganizerMode) => void;
+  setDuplicateScan: (jobId: string, report?: DuplicateReport) => void;
   removeFile: (id: string) => void;
   clearFiles: () => void;
   setOutputDirectory: (path?: string) => void;
-  addLog: (level: LogLevel, message: string) => void;
+  addLog: (level: LogLevel, message: string | string[]) => void;
+  completeJob: (id: string, result: OperationSummary) => void;
+  failJob: (id: string, error: unknown) => void;
   clearLogs: () => void;
   createJob: (title: string) => string;
   updateJob: (id: string, patch: Partial<JobEntry>) => void;
@@ -84,6 +109,7 @@ const defaultWorkflowSteps: WorkflowStep[] = [
 const initialState: FileKitState = {
   activePage: "dashboard",
   selectedFiles: [],
+  organizerMode: "extension",
   jobs: [],
   logs: [],
   theme: getInitialTheme(),
@@ -93,39 +119,66 @@ const initialState: FileKitState = {
 
 const FileKitContext = createContext<FileKitStore | null>(null);
 
+function appendLogs(logs: LogEntry[], level: LogLevel, message: string | string[]): LogEntry[] {
+  const messages = Array.isArray(message) ? message.slice(-LOG_LIMIT).reverse() : [message];
+  if (messages.length === 0) return logs;
+  const createdAt = new Date().toISOString();
+  return [
+    ...messages.map((message) => ({ id: createId("log"), level, message, createdAt })),
+    ...logs.slice(0, LOG_LIMIT - messages.length),
+  ];
+}
+
+function withSelection(state: FileKitState, selectedFiles: FileEntry[]): FileKitState {
+  return {
+    ...state,
+    selectedFiles,
+    duplicateScan: state.duplicateScan && { ...state.duplicateScan, stale: true, report: undefined },
+  };
+}
+
 function reducer(state: FileKitState, action: Action): FileKitState {
   switch (action.type) {
     case "set-page":
       return { ...state, activePage: action.page };
     case "add-files": {
-      const existing = new Set(state.selectedFiles.map((file) => file.path));
-      const next = action.paths
-        .filter((path) => path.trim().length > 0 && !existing.has(path))
-        .map((path) => createFileEntry(path));
-      return { ...state, selectedFiles: [...state.selectedFiles, ...next] };
+      const existing = new Set(state.selectedFiles.map((file) => selectionKey(file.path)));
+      const next = action.files.filter((file) => {
+        const key = selectionKey(file.path);
+        if (existing.has(key)) return false;
+        existing.add(key);
+        return true;
+      });
+      const skipped = action.files.length - next.length;
+      const message = translate(state.language, skipped ? "log.addedUnique" : "log.addedFiles", {
+        count: next.length, skipped,
+      });
+      const updated = next.length ? withSelection(state, [...state.selectedFiles, ...next]) : state;
+      return { ...updated, logs: appendLogs(state.logs, "info", message) };
     }
-    case "remove-file":
+    case "file-info":
       return {
         ...state,
-        selectedFiles: state.selectedFiles.filter((file) => file.id !== action.id),
+        selectedFiles: state.selectedFiles.map((file) => {
+          const info = action.info.get(file.id);
+          return info ? { ...file, isDirectory: info.isDirectory, size: info.size ?? undefined } : file;
+        }),
       };
+    case "remove-file":
+      return withSelection(state, state.selectedFiles.filter((file) => file.id !== action.id));
     case "clear-files":
-      return { ...state, selectedFiles: [] };
+      return withSelection(state, []);
+    case "organizer-mode":
+      return { ...state, organizerMode: action.mode };
+    case "duplicate-scan":
+      if (action.report && (state.duplicateScan?.jobId !== action.jobId || state.duplicateScan.stale)) {
+        return state;
+      }
+      return { ...state, duplicateScan: { jobId: action.jobId, report: action.report } };
     case "set-output-directory":
       return { ...state, outputDirectory: action.path };
     case "add-log":
-      return {
-        ...state,
-        logs: [
-          {
-            id: createId("log"),
-            level: action.level,
-            message: action.message,
-            createdAt: new Date().toISOString(),
-          },
-          ...state.logs,
-        ].slice(0, 160),
-      };
+      return { ...state, logs: appendLogs(state.logs, action.level, action.message) };
     case "clear-logs":
       return { ...state, logs: [] };
     case "create-job":
@@ -142,7 +195,7 @@ function reducer(state: FileKitState, action: Action): FileKitState {
       return {
         ...state,
         jobs: state.jobs.map((job) =>
-          job.id === action.payload.jobId
+          job.id === action.payload.jobId && !isTerminalStatus(job.status)
             ? {
                 ...job,
                 progress: action.payload.progress,
@@ -180,7 +233,32 @@ export function FileKitProvider({ children }: PropsWithChildren) {
   }, [state.language]);
 
   const setActivePage = useCallback((page: PageId) => dispatch({ type: "set-page", page }), []);
-  const addFiles = useCallback((paths: string[]) => dispatch({ type: "add-files", paths }), []);
+  const setOrganizerMode = useCallback(
+    (mode: OrganizerMode) => dispatch({ type: "organizer-mode", mode }), [],
+  );
+  const setDuplicateScan = useCallback(
+    (jobId: string, report?: DuplicateReport) => dispatch({ type: "duplicate-scan", jobId, report }), [],
+  );
+  const addFiles = useCallback((inputs: FileInput[]) => {
+    const files = inputs
+      .map((input) => typeof input === "string"
+        ? createFileEntry(input)
+        : createFileEntry(input.path, input.size))
+      .filter((file) => file.path.trim());
+    if (!files.length) return;
+
+    dispatch({ type: "add-files", files });
+    if (!isTauriRuntime()) return;
+    // Resolve metadata in one background request. IDs prevent a late response
+    // from restoring files removed while the request was in flight.
+    inspectPaths(files.map((file) => file.path)).then((results) => {
+      const info = new Map<string, PathInfo>();
+      results.forEach((entry, i) => {
+        if (entry) info.set(files[i].id, entry);
+      });
+      if (info.size) dispatch({ type: "file-info", info });
+    }).catch((error) => dispatch({ type: "add-log", level: "warning", message: toErrorMessage(error) }));
+  }, []);
   const removeFile = useCallback((id: string) => dispatch({ type: "remove-file", id }), []);
   const clearFiles = useCallback(() => dispatch({ type: "clear-files" }), []);
   const setOutputDirectory = useCallback(
@@ -188,7 +266,7 @@ export function FileKitProvider({ children }: PropsWithChildren) {
     [],
   );
   const addLog = useCallback(
-    (level: LogLevel, message: string) => dispatch({ type: "add-log", level, message }),
+    (level: LogLevel, message: string | string[]) => dispatch({ type: "add-log", level, message }),
     [],
   );
   const clearLogs = useCallback(() => dispatch({ type: "clear-logs" }), []);
@@ -212,6 +290,24 @@ export function FileKitProvider({ children }: PropsWithChildren) {
     (id: string, patch: Partial<JobEntry>) => dispatch({ type: "update-job", id, patch }),
     [],
   );
+  const completeJob = useCallback((id: string, result: OperationSummary) => {
+    const success = result.status === "success";
+    updateJob(id, {
+      status: result.status,
+      progress: success ? 100 : 0,
+      message: result.message,
+      outputPaths: result.outputPaths,
+    });
+    addLog(success ? "info" : "warning", result.logs);
+    addLog(success ? "success" : "warning", result.message);
+  }, [updateJob, addLog]);
+  const failJob = useCallback((id: string, error: unknown) => {
+    const reason = toErrorMessage(error);
+    const cancelled = reason === "Job cancelled by user";
+    const message = cancelled ? translate(state.language, "status.cancelled") : reason;
+    updateJob(id, { status: cancelled ? "cancelled" : "failed", message });
+    addLog(cancelled ? "warning" : "error", message);
+  }, [updateJob, addLog, state.language]);
   const applyProgress = useCallback(
     (payload: ProgressPayload) => dispatch({ type: "progress", payload }),
     [],
@@ -231,6 +327,10 @@ export function FileKitProvider({ children }: PropsWithChildren) {
       ...state,
       setActivePage,
       addFiles,
+      setOrganizerMode,
+      setDuplicateScan,
+      completeJob,
+      failJob,
       removeFile,
       clearFiles,
       setOutputDirectory,
@@ -247,6 +347,10 @@ export function FileKitProvider({ children }: PropsWithChildren) {
       state,
       setActivePage,
       addFiles,
+      setOrganizerMode,
+      setDuplicateScan,
+      completeJob,
+      failJob,
       removeFile,
       clearFiles,
       setOutputDirectory,
@@ -261,7 +365,11 @@ export function FileKitProvider({ children }: PropsWithChildren) {
     ],
   );
 
-  return <FileKitContext.Provider value={value}>{children}</FileKitContext.Provider>;
+  return (
+    <LanguageContext.Provider value={state.language}>
+      <FileKitContext.Provider value={value}>{children}</FileKitContext.Provider>
+    </LanguageContext.Provider>
+  );
 }
 
 export function useFileKit() {
@@ -273,7 +381,7 @@ export function useFileKit() {
 }
 
 export function isTerminalStatus(status: JobStatus) {
-  return status === "success" || status === "failed" || status === "cancelled";
+  return status === "success" || status === "failed" || status === "cancelled" || status === "pending";
 }
 
 function getInitialTheme(): ThemeMode {

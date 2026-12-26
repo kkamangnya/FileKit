@@ -1,4 +1,4 @@
-import { Ban, CheckCircle2, CircleAlert, Clock3, Loader2, Trash2 } from "lucide-react";
+import { Ban, CheckCircle2, CircleAlert, Clock3, Copy, Loader2, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -20,6 +20,7 @@ function statusTone(status: JobStatus) {
 function StatusIcon({ status }: { status: JobStatus }) {
   if (status === "success") return <CheckCircle2 className="h-4 w-4 text-emerald-600" />;
   if (status === "failed") return <CircleAlert className="h-4 w-4 text-red-600" />;
+  if (status === "cancelled") return <Ban className="h-4 w-4 text-muted-foreground" />;
   if (status === "pending") return <Clock3 className="h-4 w-4 text-amber-600" />;
   return <Loader2 className="h-4 w-4 animate-spin text-primary" />;
 }
@@ -36,17 +37,35 @@ function statusKey(status: JobStatus) {
 }
 
 export function JobPanel() {
-  const { jobs, logs, updateJob, addLog, clearLogs } = useFileKit();
+  const { jobs, logs, updateJob, addLog, clearLogs, duplicateScan } = useFileKit();
   const { language, t } = useI18n();
 
   const requestCancel = async (job: JobEntry) => {
     try {
+      updateJob(job.id, { cancelRequested: true });
       await cancelJob(job.id);
-      updateJob(job.id, { status: "cancelled", message: t("jobs.cancelMessage") });
       addLog("warning", t("jobs.cancelRequested", { title: job.title }));
     } catch (error) {
+      updateJob(job.id, { cancelRequested: false });
       addLog("error", toErrorMessage(error));
     }
+  };
+
+  const copyPath = async (path: string) => {
+    try {
+      await navigator.clipboard.writeText(path);
+      addLog("info", t("jobs.pathCopied"));
+    } catch {
+      addLog("warning", t("scan.copyFailed"));
+    }
+  };
+
+  const jobMessage = (job: JobEntry) => {
+    if (job.status === "running") {
+      if (job.cancelRequested) return t("jobs.cancelMessage");
+      if (job.id === duplicateScan?.jobId) return t("scan.running");
+    }
+    return job.message;
   };
 
   return (
@@ -82,16 +101,20 @@ export function JobPanel() {
                     <StatusIcon status={job.status} />
                     <div className="min-w-0">
                       <div className="truncate text-sm font-medium">{job.title}</div>
-                      <div className="truncate text-xs text-muted-foreground">{job.message}</div>
+                      <div className="truncate text-xs text-muted-foreground" title={jobMessage(job)}>{jobMessage(job)}</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Badge tone={statusTone(job.status)}>{t(statusKey(job.status))}</Badge>
+                    <Badge className="shrink-0 gap-1 whitespace-nowrap" tone={statusTone(job.status)}>
+                      {t(statusKey(job.status))}
+                      {job.status === "running" && <span className="tabular-nums">{job.progress}%</span>}
+                    </Badge>
                     {!isTerminalStatus(job.status) && (
                       <Button
                         variant="ghost"
                         size="icon"
                         title={t("jobs.cancel")}
+                        disabled={job.cancelRequested}
                         onClick={() => requestCancel(job)}
                       >
                         <Ban className="h-4 w-4" aria-hidden />
@@ -101,8 +124,15 @@ export function JobPanel() {
                 </div>
                 <Progress value={job.progress} className="mt-3" />
                 {job.outputPaths.length > 0 && (
-                  <div className="mt-2 truncate text-xs text-muted-foreground">
-                    {t("jobs.output", { path: job.outputPaths[0] })}
+                  <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="min-w-0 flex-1 truncate" title={job.outputPaths[0]}>
+                      {t("jobs.output", { path: job.outputPaths[0] })}
+                    </span>
+                    {job.outputPaths.length > 1 && <span>+{job.outputPaths.length - 1}</span>}
+                    <Button size="icon" variant="ghost" className="h-7 w-7" title={t("jobs.copyPath")}
+                      onClick={() => copyPath(job.outputPaths.join("\r\n"))}>
+                      <Copy className="h-4 w-4" aria-hidden />
+                    </Button>
                   </div>
                 )}
               </div>
@@ -116,11 +146,11 @@ export function JobPanel() {
           ) : (
             <div className="space-y-2">
               {logs.slice(0, 60).map((log) => (
-                <div key={log.id} className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-2 text-xs">
+                <div key={log.id} className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-2 text-xs">
                   <span className={logTone(log.level)}>
                     {translatedLogLevel(language, log.level)}
                   </span>
-                  <span className="break-words text-muted-foreground">{log.message}</span>
+                  <span className="break-words text-muted-foreground [overflow-wrap:anywhere]">{log.message}</span>
                 </div>
               ))}
             </div>

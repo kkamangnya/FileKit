@@ -5,7 +5,7 @@ use tauri::AppHandle;
 
 use crate::file_ops::paths::validate_input_paths;
 use crate::services::filesystem::{ensure_dir, path_to_string, unique_child_path};
-use crate::services::progress::{check_cancelled, emit_progress};
+use crate::services::progress::{batch_progress, check_cancelled, emit_progress};
 use crate::state::AppState;
 use crate::types::{CommandResult, OperationSummary, OrganizeOptions};
 
@@ -86,14 +86,15 @@ pub fn organize_files(
         }
 
         outputs.push(path_to_string(&target));
-        let progress = (((index + 1) * 100) / total) as u8;
-        emit_progress(
-            app,
-            job_id.as_deref(),
-            progress,
-            "running",
-            format!("Organized {}", input_path.display()),
-        );
+        if let Some(progress) = batch_progress(index, total) {
+            emit_progress(
+                app,
+                job_id.as_deref(),
+                progress,
+                "running",
+                format!("Organized {}", input_path.display()),
+            );
+        }
     }
 
     emit_progress(app, job_id.as_deref(), 100, "success", "Organizer complete");

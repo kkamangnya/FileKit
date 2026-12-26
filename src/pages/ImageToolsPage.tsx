@@ -4,7 +4,6 @@ import { WorkspaceGrid } from "@/components/layout/WorkspaceGrid";
 import { ImageOptionsPanel } from "@/features/images/ImageOptionsPanel";
 import { useI18n } from "@/lib/i18n";
 import { convertImages, isTauriRuntime } from "@/lib/tauri";
-import { toErrorMessage } from "@/lib/utils";
 import { useFileKit } from "@/stores/fileKitStore";
 import type { ImageConvertOptions } from "@/types";
 
@@ -19,7 +18,7 @@ const defaultOptions: ImageConvertOptions = {
 };
 
 export function ImageToolsPage() {
-  const { selectedFiles, outputDirectory, createJob, updateJob, addLog } = useFileKit();
+  const { selectedFiles, outputDirectory, createJob, completeJob, failJob, addLog } = useFileKit();
   const { t } = useI18n();
   const [options, setOptions] = useState<ImageConvertOptions>(defaultOptions);
 
@@ -45,17 +44,9 @@ export function ImageToolsPage() {
         { ...options, outputDir: outputDirectory },
         jobId,
       );
-      updateJob(jobId, {
-        status: result.status,
-        progress: result.status === "success" ? 100 : 0,
-        message: result.message,
-        outputPaths: result.outputPaths,
-      });
-      addLog(result.status === "success" ? "success" : "warning", result.message);
-      result.logs.forEach((log) => addLog("info", log));
+      completeJob(jobId, result);
     } catch (error) {
-      updateJob(jobId, { status: "failed", message: toErrorMessage(error) });
-      addLog("error", toErrorMessage(error));
+      failJob(jobId, error);
     }
   };
 

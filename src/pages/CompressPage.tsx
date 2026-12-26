@@ -4,9 +4,8 @@ import { WorkspaceGrid } from "@/components/layout/WorkspaceGrid";
 import { CompressionOptionsPanel } from "@/features/compression/CompressionOptionsPanel";
 import { useI18n } from "@/lib/i18n";
 import { compressFiles, extractArchive } from "@/lib/tauri";
-import { toErrorMessage } from "@/lib/utils";
 import { useFileKit } from "@/stores/fileKitStore";
-import type { CompressionOptions, ExtractOptions, OperationSummary } from "@/types";
+import type { CompressionOptions, ExtractOptions } from "@/types";
 
 const defaultOptions: CompressionOptions = {
   format: "zip",
@@ -14,24 +13,8 @@ const defaultOptions: CompressionOptions = {
   overwrite: false,
 };
 
-function applySummary(
-  result: OperationSummary,
-  jobId: string,
-  updateJob: ReturnType<typeof useFileKit>["updateJob"],
-  addLog: ReturnType<typeof useFileKit>["addLog"],
-) {
-  updateJob(jobId, {
-    status: result.status,
-    progress: result.status === "success" ? 100 : 0,
-    message: result.message,
-    outputPaths: result.outputPaths,
-  });
-  addLog(result.status === "success" ? "success" : "warning", result.message);
-  result.logs.forEach((log) => addLog(result.status === "success" ? "info" : "warning", log));
-}
-
 export function CompressPage() {
-  const { selectedFiles, outputDirectory, createJob, updateJob, addLog } = useFileKit();
+  const { selectedFiles, outputDirectory, createJob, completeJob, failJob, addLog } = useFileKit();
   const { t } = useI18n();
   const [options, setOptions] = useState<CompressionOptions>(defaultOptions);
   const disabled = selectedFiles.length === 0;
@@ -53,10 +36,9 @@ export function CompressPage() {
         { ...options, outputDir: outputDirectory },
         jobId,
       );
-      applySummary(result, jobId, updateJob, addLog);
+      completeJob(jobId, result);
     } catch (error) {
-      updateJob(jobId, { status: "failed", message: toErrorMessage(error) });
-      addLog("error", toErrorMessage(error));
+      failJob(jobId, error);
     }
   };
 
@@ -79,10 +61,9 @@ export function CompressPage() {
 
     try {
       const result = await extractArchive(selectedFiles[0].path, extractOptions, jobId);
-      applySummary(result, jobId, updateJob, addLog);
+      completeJob(jobId, result);
     } catch (error) {
-      updateJob(jobId, { status: "failed", message: toErrorMessage(error) });
-      addLog("error", toErrorMessage(error));
+      failJob(jobId, error);
     }
   };
 

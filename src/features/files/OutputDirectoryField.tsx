@@ -25,9 +25,10 @@ export function OutputDirectoryField() {
 
   return (
     <div className="space-y-2">
-      <Label>{t("common.outputDirectory")}</Label>
+      <Label htmlFor="output-directory">{t("common.outputDirectory")}</Label>
       <div className="flex gap-2">
         <Input
+          id="output-directory"
           value={outputDirectory || ""}
           onChange={(event) => setOutputDirectory(event.target.value || undefined)}
           placeholder={t("common.outputDirectoryPlaceholder")}

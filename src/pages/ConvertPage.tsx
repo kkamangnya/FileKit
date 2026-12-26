@@ -56,9 +56,9 @@ export function ConvertPage() {
             <CardTitle>{t("convert.adapters")}</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(9rem,1fr))]">
               {adapterCards.map(([titleKey, bodyKey]) => (
-                <div key={titleKey} className="rounded-md border border-border bg-secondary p-4">
+                <div key={titleKey} className="min-w-0 break-words rounded-md border border-border bg-secondary p-4">
                   <FileCog className="mb-3 h-5 w-5 text-primary" aria-hidden />
                   <div className="text-sm font-semibold">{t(titleKey)}</div>
                   <div className="mt-1 text-sm text-muted-foreground">{t(bodyKey)}</div>

@@ -12,14 +12,19 @@ export function createId(prefix = "id") {
 }
 
 export function fileNameFromPath(path: string) {
-  const parts = path.split(/[\\/]/);
+  const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/);
   return parts[parts.length - 1] || path;
+}
+
+export function selectionKey(path: string) {
+  if (!/^(?:[a-z]:[\\/]|[\\/]{2})/i.test(path)) return path;
+  return path.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
 }
 
 export function extensionFromPath(path: string) {
   const name = fileNameFromPath(path);
   const index = name.lastIndexOf(".");
-  return index > -1 ? name.slice(index + 1).toLowerCase() : "";
+  return index > 0 ? name.slice(index + 1).toLowerCase() : "";
 }
 
 export function createFileEntry(path: string, size?: number): FileEntry {

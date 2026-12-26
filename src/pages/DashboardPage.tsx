@@ -1,6 +1,7 @@
 import {
   Archive,
   Braces,
+  CopyCheck,
   FileImage,
   FileText,
   FolderTree,
@@ -31,12 +32,12 @@ const modules: Array<{
 ];
 
 export function DashboardPage() {
-  const { setActivePage, selectedFiles, jobs } = useFileKit();
+  const { setActivePage, setOrganizerMode, selectedFiles, jobs } = useFileKit();
   const { t } = useI18n();
   const completed = jobs.filter((job) => job.status === "success").length;
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardContent className="py-5">
@@ -60,8 +61,8 @@ export function DashboardPage() {
 
       <FileDropzone />
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
-        <div className="space-y-5">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]">
+        <div className="min-w-0 space-y-5">
           <SelectedFileList />
           <Card>
             <CardHeader>
@@ -88,7 +89,7 @@ export function DashboardPage() {
             </CardContent>
           </Card>
         </div>
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <Card>
             <CardHeader>
               <CardTitle>{t("common.mvpShortcuts")}</CardTitle>
@@ -101,6 +102,16 @@ export function DashboardPage() {
               <Button variant="secondary" onClick={() => setActivePage("image")}>
                 <FileImage className="h-4 w-4" aria-hidden />
                 {t("image.convert")}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setOrganizerMode("duplicates");
+                  setActivePage("organizer");
+                }}
+              >
+                <CopyCheck className="h-4 w-4" aria-hidden />
+                {t("scan.start")}
               </Button>
               <Button variant="secondary" onClick={() => setActivePage("developer")}>
                 <Braces className="h-4 w-4" aria-hidden />

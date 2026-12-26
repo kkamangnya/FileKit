@@ -1,48 +1,30 @@
-import { useCallback, useState, type DragEvent } from "react";
-import { FolderOpen, UploadCloud, X } from "lucide-react";
+import { useState, type DragEvent } from "react";
+import { FilePlus2, FolderPlus, UploadCloud, X } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
+import { useFilePicker } from "@/hooks/useFilePicker";
 import { useTauriDragDrop } from "@/hooks/useTauriDragDrop";
 import { useI18n } from "@/lib/i18n";
-import { pickFiles } from "@/lib/tauri";
-import { cn, toErrorMessage } from "@/lib/utils";
+import { isTauriRuntime } from "@/lib/tauri";
+import { cn } from "@/lib/utils";
 import { useFileKit } from "@/stores/fileKitStore";
 
 export function FileDropzone() {
   const { addFiles, addLog, clearFiles, selectedFiles } = useFileKit();
   const { t } = useI18n();
+  const { selectFiles, selectFolder, canPickFolder } = useFilePicker();
   const [dragging, setDragging] = useState(false);
+  const hasFiles = selectedFiles.length > 0;
 
-  const addPaths = useCallback(
-    (paths: string[]) => {
-      addFiles(paths);
-      if (paths.length > 0) {
-        addLog("info", t("log.addedFiles", { count: paths.length }));
-      }
-    },
-    [addFiles, addLog, t],
-  );
-
-  useTauriDragDrop(addPaths);
+  useTauriDragDrop(addFiles);
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
+    if (isTauriRuntime()) return;
     const files = Array.from(event.dataTransfer.files);
-    const paths = files.map((file) => (file as File & { path?: string }).path || file.name);
-    addPaths(paths);
-    if (paths.some((path) => !path.includes(":") && !path.startsWith("\\\\"))) {
-      addLog("warning", t("dropzone.browserWarning"));
-    }
-  };
-
-  const selectFiles = async () => {
-    try {
-      const paths = await pickFiles();
-      addPaths(paths);
-    } catch (error) {
-      addLog("warning", toErrorMessage(error));
-    }
+    addFiles(files.map((file) => ({ path: file.name, size: file.size })));
+    if (files.length) addLog("warning", t("dropzone.browserWarning"));
   };
 
   return (
@@ -54,23 +36,32 @@ export function FileDropzone() {
       onDragLeave={() => setDragging(false)}
       onDrop={handleDrop}
       className={cn(
-        "flex min-h-56 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card px-6 py-8 text-center transition-colors",
+        "flex flex-wrap items-center justify-between gap-4 rounded-lg border border-dashed border-primary/40 bg-card px-5 transition-colors",
+        hasFiles ? "py-4" : "py-7",
         dragging && "border-primary bg-accent",
       )}
     >
-      <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-secondary text-primary">
-        <UploadCloud className="h-6 w-6" aria-hidden />
+      <div className="flex min-w-0 flex-1 items-center gap-4">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <UploadCloud className="h-6 w-6" aria-hidden />
+        </div>
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold">{t("dropzone.title")}</h2>
+          {!hasFiles && <p className="mt-1 text-sm text-muted-foreground">{t("dropzone.body")}</p>}
+        </div>
       </div>
-      <h2 className="mt-4 text-base font-semibold">{t("dropzone.title")}</h2>
-      <p className="mt-1 max-w-lg text-sm text-muted-foreground">
-        {t("dropzone.body")}
-      </p>
-      <div className="mt-5 flex flex-wrap justify-center gap-2">
-        <Button variant="primary" onClick={selectFiles}>
-          <FolderOpen className="h-4 w-4" aria-hidden />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="primary" title="Ctrl+O" onClick={selectFiles}>
+          <FilePlus2 className="h-4 w-4" aria-hidden />
           {t("common.chooseFiles")}
         </Button>
-        {selectedFiles.length > 0 && (
+        {canPickFolder && (
+          <Button title="Ctrl+Shift+O" aria-keyshortcuts="Control+Shift+o" onClick={selectFolder}>
+            <FolderPlus className="h-4 w-4" aria-hidden />
+            {t("files.addFolder")}
+          </Button>
+        )}
+        {hasFiles && (
           <Button variant="ghost" onClick={clearFiles}>
             <X className="h-4 w-4" aria-hidden />
             {t("common.clear")}

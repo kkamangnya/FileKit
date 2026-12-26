@@ -11,7 +11,7 @@ use crate::services::filesystem::{
     ensure_dir, file_name, file_stem, output_dir_or_current, path_to_string, unique_child_path,
     unique_existing_path,
 };
-use crate::services::progress::{check_cancelled, emit_progress};
+use crate::services::progress::{batch_progress, check_cancelled, emit_progress};
 use crate::state::AppState;
 use crate::types::{CommandResult, CompressionOptions, ExtractOptions, OperationSummary};
 
@@ -86,14 +86,15 @@ pub fn compress_to_zip(
             entry.source.display(),
             entry.archive_name
         ));
-        let progress = (((index + 1) * 100) / total) as u8;
-        emit_progress(
-            app,
-            job_id.as_deref(),
-            progress,
-            "running",
-            format!("Compressed {}", entry.source.display()),
-        );
+        if let Some(progress) = batch_progress(index, total) {
+            emit_progress(
+                app,
+                job_id.as_deref(),
+                progress,
+                "running",
+                format!("Compressed {}", entry.source.display()),
+            );
+        }
     }
 
     writer
@@ -179,14 +180,15 @@ pub fn extract_zip(
             logs.push(format!("Extracted {}", target_path.display()));
         }
 
-        let progress = (((index + 1) * 100) / total) as u8;
-        emit_progress(
-            app,
-            job_id.as_deref(),
-            progress,
-            "running",
-            format!("Extracted {}", zipped_file.name()),
-        );
+        if let Some(progress) = batch_progress(index, total) {
+            emit_progress(
+                app,
+                job_id.as_deref(),
+                progress,
+                "running",
+                format!("Extracted {}", zipped_file.name()),
+            );
+        }
     }
 
     emit_progress(app, job_id.as_deref(), 100, "success", "ZIP extraction complete");

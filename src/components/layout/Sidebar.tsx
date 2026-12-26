@@ -39,7 +39,7 @@ export function Sidebar() {
   const runningJobs = jobs.filter((job) => job.status === "running").length;
 
   return (
-    <aside className="flex h-screen w-72 shrink-0 flex-col border-r border-border bg-card">
+    <aside className="flex h-screen w-52 shrink-0 xl:w-60 2xl:w-72 flex-col border-r border-border bg-card">
       <div className="flex h-16 items-center gap-3 border-b border-border px-5">
         <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
           <Layers3 className="h-5 w-5" aria-hidden />

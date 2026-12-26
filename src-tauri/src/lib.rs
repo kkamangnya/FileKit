@@ -20,6 +20,8 @@ pub fn run() {
             commands::pdf::merge_pdfs,
             commands::pdf::split_pdf,
             commands::organizer::organize_files,
+            commands::organizer::scan_duplicates,
+            commands::organizer::inspect_paths,
             commands::developer::calculate_hash,
             commands::developer::format_json,
             commands::developer::encode_base64,

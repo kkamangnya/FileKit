@@ -56,6 +56,28 @@ pub struct HashResult {
     pub hash: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathInfo {
+    pub is_directory: bool,
+    pub size: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DuplicateGroup {
+    pub size: u64,
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateReport {
+    pub scanned: usize,
+    pub hashed: usize,
+    pub skipped: usize,
+    pub groups: Vec<DuplicateGroup>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompressionOptions {

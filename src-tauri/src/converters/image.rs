@@ -10,7 +10,7 @@ use crate::file_ops::paths::validate_input_paths;
 use crate::services::filesystem::{
     ensure_dir, file_stem, output_dir_or_current, path_to_string, unique_child_path,
 };
-use crate::services::progress::{check_cancelled, emit_progress};
+use crate::services::progress::{batch_progress, check_cancelled, emit_progress};
 use crate::state::AppState;
 use crate::types::{CommandResult, ImageConvertOptions, OperationSummary, ResizeOptions};
 
@@ -86,12 +86,13 @@ where
             output_path.display()
         ));
         outputs.push(path_to_string(&output_path));
-        let progress = (((index + 1) * 100) / total) as u8;
-        emit_progress_fn(
-            progress,
-            "running",
-            format!("Converted {}", input_path.display()),
-        );
+        if let Some(progress) = batch_progress(index, total) {
+            emit_progress_fn(
+                progress,
+                "running",
+                format!("Converted {}", input_path.display()),
+            );
+        }
     }
 
     emit_progress_fn(100, "success", "Image conversion complete".to_string());
@@ -104,11 +105,97 @@ where
     ))
 }
 
+fn normalize_target_format(format: &str) -> CommandResult<&'static str> {
+    match format.to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" => Ok("jpg"),
+        "png" => Ok("png"),
+        "webp" => Ok("webp"),
+        other => Err(format!("Unsupported image format: {other}")),
+    }
+}
+
+fn resize_image(image: DynamicImage, resize: &ResizeOptions) -> DynamicImage {
+    let (current_width, current_height) = image.dimensions();
+    let width = resize.width.unwrap_or(current_width).max(1);
+    let height = resize.height.unwrap_or(current_height).max(1);
+
+    // DynamicImage::resize clones its pixel buffer even for identical dimensions.
+    if (width, height) == (current_width, current_height) {
+        return image;
+    }
+
+    if resize.preserve_aspect_ratio {
+        match (resize.width, resize.height) {
+            (Some(width), None) => {
+                let ratio = width as f32 / current_width.max(1) as f32;
+                let height = (current_height as f32 * ratio).round().max(1.0) as u32;
+                image.resize(width, height, FilterType::Lanczos3)
+            }
+            (None, Some(height)) => {
+                let ratio = height as f32 / current_height.max(1) as f32;
+                let width = (current_width as f32 * ratio).round().max(1.0) as u32;
+                image.resize(width, height, FilterType::Lanczos3)
+            }
+            _ => image.resize(width, height, FilterType::Lanczos3),
+        }
+    } else {
+        image.resize_exact(width, height, FilterType::Lanczos3)
+    }
+}
+
+fn save_image(
+    image: &DynamicImage,
+    output_path: &PathBuf,
+    extension: &str,
+    quality: Option<u8>,
+) -> CommandResult<()> {
+    match extension {
+        "jpg" => {
+            let mut file = File::create(output_path).map_err(|error| {
+                format!("Failed to create '{}': {error}", output_path.display())
+            })?;
+            let quality = quality.unwrap_or(85).clamp(1, 100);
+            let mut encoder = JpegEncoder::new_with_quality(&mut file, quality);
+            encoder
+                .encode_image(image)
+                .map_err(|error| format!("Failed to encode JPEG '{}': {error}", output_path.display()))
+        }
+        "png" => image
+            .save_with_format(output_path, ImageFormat::Png)
+            .map_err(|error| format!("Failed to encode PNG '{}': {error}", output_path.display())),
+        "webp" => {
+            // TODO: add a lossy WebP encoder adapter so the quality option applies to WebP.
+            image
+                .save_with_format(output_path, ImageFormat::WebP)
+                .map_err(|error| format!("Failed to encode WebP '{}': {error}", output_path.display()))
+        }
+        _ => Err(format!("Unsupported image extension: {extension}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use image::{DynamicImage, Rgba, RgbaImage};
     use std::fs;
+
+    #[test]
+    fn unchanged_dimensions_reuse_the_pixel_buffer() {
+        for preserve_aspect_ratio in [true, false] {
+            let image = sample_image();
+            let pixels = image.as_bytes().as_ptr();
+            let result = resize_image(
+                image,
+                &ResizeOptions {
+                    width: None,
+                    height: None,
+                    preserve_aspect_ratio,
+                },
+            );
+            assert_eq!(result.as_bytes().as_ptr(), pixels);
+            assert_eq!(result.dimensions(), (8, 8));
+        }
+    }
 
     #[test]
     fn saves_supported_image_formats() {
@@ -195,68 +282,5 @@ mod tests {
             *pixel = Rgba([red, green, 180, 255]);
         }
         DynamicImage::ImageRgba8(image)
-    }
-}
-
-fn normalize_target_format(format: &str) -> CommandResult<&'static str> {
-    match format.to_ascii_lowercase().as_str() {
-        "jpg" | "jpeg" => Ok("jpg"),
-        "png" => Ok("png"),
-        "webp" => Ok("webp"),
-        other => Err(format!("Unsupported image format: {other}")),
-    }
-}
-
-fn resize_image(image: DynamicImage, resize: &ResizeOptions) -> DynamicImage {
-    let (current_width, current_height) = image.dimensions();
-    let width = resize.width.unwrap_or(current_width).max(1);
-    let height = resize.height.unwrap_or(current_height).max(1);
-
-    if resize.preserve_aspect_ratio {
-        match (resize.width, resize.height) {
-            (Some(width), None) => {
-                let ratio = width as f32 / current_width.max(1) as f32;
-                let height = (current_height as f32 * ratio).round().max(1.0) as u32;
-                image.resize(width, height, FilterType::Lanczos3)
-            }
-            (None, Some(height)) => {
-                let ratio = height as f32 / current_height.max(1) as f32;
-                let width = (current_width as f32 * ratio).round().max(1.0) as u32;
-                image.resize(width, height, FilterType::Lanczos3)
-            }
-            _ => image.resize(width, height, FilterType::Lanczos3),
-        }
-    } else {
-        image.resize_exact(width, height, FilterType::Lanczos3)
-    }
-}
-
-fn save_image(
-    image: &DynamicImage,
-    output_path: &PathBuf,
-    extension: &str,
-    quality: Option<u8>,
-) -> CommandResult<()> {
-    match extension {
-        "jpg" => {
-            let mut file = File::create(output_path).map_err(|error| {
-                format!("Failed to create '{}': {error}", output_path.display())
-            })?;
-            let quality = quality.unwrap_or(85).clamp(1, 100);
-            let mut encoder = JpegEncoder::new_with_quality(&mut file, quality);
-            encoder
-                .encode_image(image)
-                .map_err(|error| format!("Failed to encode JPEG '{}': {error}", output_path.display()))
-        }
-        "png" => image
-            .save_with_format(output_path, ImageFormat::Png)
-            .map_err(|error| format!("Failed to encode PNG '{}': {error}", output_path.display())),
-        "webp" => {
-            // TODO: add a lossy WebP encoder adapter so the quality option applies to WebP.
-            image
-                .save_with_format(output_path, ImageFormat::WebP)
-                .map_err(|error| format!("Failed to encode WebP '{}': {error}", output_path.display()))
-        }
-        _ => Err(format!("Unsupported image extension: {extension}")),
     }
 }

@@ -5,17 +5,20 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Select } from "@/components/ui/Form";
+import { Pagination } from "@/components/ui/Pagination";
 import { useI18n } from "@/lib/i18n";
 import { calculateHash } from "@/lib/tauri";
-import { toErrorMessage } from "@/lib/utils";
 import { useFileKit } from "@/stores/fileKitStore";
 import type { HashResult } from "@/types";
 
+const PAGE_SIZE = 30;
+
 export function HashTool() {
-  const { selectedFiles, createJob, updateJob, addLog } = useFileKit();
+  const { selectedFiles, createJob, updateJob, failJob, addLog } = useFileKit();
   const { t } = useI18n();
   const [algorithm, setAlgorithm] = useState<"sha256" | "md5">("sha256");
   const [results, setResults] = useState<HashResult[]>([]);
+  const [page, setPage] = useState(0);
 
   const run = async () => {
     if (selectedFiles.length === 0) {
@@ -32,6 +35,7 @@ export function HashTool() {
         jobId,
       );
       setResults(hashes);
+      setPage(0);
       updateJob(jobId, {
         status: "success",
         progress: 100,
@@ -39,8 +43,7 @@ export function HashTool() {
       });
       addLog("success", t("developer.hashComplete", { algorithm: algorithmLabel }));
     } catch (error) {
-      updateJob(jobId, { status: "failed", message: toErrorMessage(error) });
-      addLog("error", toErrorMessage(error));
+      failJob(jobId, error);
     }
   };
 
@@ -64,16 +67,17 @@ export function HashTool() {
             {t("developer.generate")}
           </Button>
         </div>
-        <div className="max-h-72 overflow-y-auto rounded-md border border-border bg-background p-3 scrollbar-thin">
+        <Pagination page={page} pages={Math.ceil(results.length / PAGE_SIZE)} onChange={setPage} />
+        <div key={page} className="max-h-72 overflow-y-auto rounded-md border border-border bg-background p-3 scrollbar-thin">
           {results.length === 0 ? (
             <div className="py-8 text-center text-sm text-muted-foreground">
               {t("developer.hashEmpty")}
             </div>
           ) : (
             <div className="space-y-3">
-              {results.map((result) => (
+              {results.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((result) => (
                 <div key={`${result.path}-${result.hash}`} className="space-y-1 text-xs">
-                  <div className="truncate font-medium">{result.path}</div>
+                  <div className="truncate font-medium" title={result.path}>{result.path}</div>
                   <div className="break-all rounded-md bg-secondary p-2 font-mono text-muted-foreground">
                     {result.hash}
                   </div>

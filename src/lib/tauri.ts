@@ -4,11 +4,14 @@ import { open } from "@tauri-apps/plugin-dialog";
 
 import type {
   CompressionOptions,
+  DuplicateReport,
   ExtractOptions,
+  FileInput,
   HashResult,
   ImageConvertOptions,
   OperationSummary,
   OrganizeOptions,
+  PathInfo,
   PdfMergeOptions,
   PdfSplitOptions,
   ProgressPayload,
@@ -54,7 +57,7 @@ async function pickBrowserDirectory() {
 }
 
 function pickBrowserFiles() {
-  return new Promise<string[]>((resolve) => {
+  return new Promise<FileInput[]>((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
     input.multiple = true;
@@ -65,11 +68,15 @@ function pickBrowserFiles() {
       () => {
         const files = Array.from(input.files || []);
         input.remove();
-        resolve(files.map((file) => file.webkitRelativePath || file.name));
+        resolve(files.map((file) => ({ path: file.webkitRelativePath || file.name, size: file.size })));
       },
       { once: true },
     );
 
+    input.addEventListener("cancel", () => {
+      input.remove();
+      resolve([]);
+    }, { once: true });
     document.body.appendChild(input);
     input.click();
   });
@@ -108,6 +115,14 @@ export function splitPdf(path: string, options: PdfSplitOptions, jobId: string) 
 
 export function organizeFiles(paths: string[], options: OrganizeOptions, jobId: string) {
   return invoke<OperationSummary>("organize_files", { paths, options, jobId });
+}
+
+export function inspectPaths(paths: string[]) {
+  return invoke<(PathInfo | null)[]>("inspect_paths", { paths });
+}
+
+export function scanDuplicates(paths: string[], jobId: string) {
+  return invoke<DuplicateReport>("scan_duplicates", { paths, jobId });
 }
 
 export function calculateHash(paths: string[], algorithm: "sha256" | "md5", jobId: string) {

@@ -23,6 +23,21 @@ export interface FileEntry {
   name: string;
   extension: string;
   size?: number;
+  isDirectory?: boolean;
+}
+
+export type FileInput = string | { path: string; size: number };
+
+export interface PathInfo {
+  size: number | null;
+  isDirectory: boolean;
+}
+
+export interface DuplicateReport {
+  scanned: number;
+  hashed: number;
+  skipped: number;
+  groups: { size: number; paths: string[] }[];
 }
 
 export interface JobEntry {
@@ -33,6 +48,7 @@ export interface JobEntry {
   message: string;
   createdAt: string;
   outputPaths: string[];
+  cancelRequested?: boolean;
 }
 
 export interface LogEntry {
